@@ -1,5 +1,30 @@
 const config = window.BISPADO_SUPABASE_CONFIG || {};
 const status = document.querySelector("#app-status");
+const accountStatus = document.querySelector("#account-status");
+const authForm = document.querySelector("#auth-form");
+const signedInControls = document.querySelector("#signed-in-controls");
+const signedInName = document.querySelector("#signed-in-name");
+const onboardingName = document.querySelector("#onboarding-name");
+const onboardingWardSelect = document.querySelector("#onboarding-ward-select");
+const accountNameInput = document.querySelector("#account-name-input");
+const accountWardSelect = document.querySelector("#account-ward-select");
+const accountWardStatus = document.querySelector("#account-ward-status");
+const saveAccountWardButton = document.querySelector("#save-account-ward-button");
+const startSessionButton = document.querySelector("#start-session-button");
+const signOutButton = document.querySelector("#sign-out-button");
+const savedAgendasStatus = document.querySelector("#saved-agendas-status");
+const savedAgendasList = document.querySelector("#saved-agendas-list");
+const savedAgendaDateFilter = document.querySelector("#saved-agenda-date-filter");
+const saveAgendaButton = document.querySelector("#save-agenda-button");
+const saveAgendaStatus = document.querySelector("#save-agenda-status");
+const refreshAgendasButton = document.querySelector("#refresh-agendas-button");
+const nameSuggestionFields = [
+  { field: "president", list: "president-suggestions" },
+  { field: "conducting", list: "conducting-suggestions" },
+  { field: "regent", list: "regent-suggestions" },
+  { field: "organist", list: "organist-suggestions" },
+  { field: "receptionist", list: "receptionist-suggestions" }
+];
 const form = document.querySelector("#agenda-form");
 const homeScreen = document.querySelector("#home-screen");
 const createScreen = document.querySelector("#create-screen");
@@ -33,9 +58,18 @@ const hymnFieldPairs = [
   ["special-hymn", "special-hymn-number"],
   ["closing-hymn", "closing-hymn-number"]
 ];
-const draftStorageKey = "bispado-manager-agenda-draft-v1";
+const anonymousDraftStorageKey = "bispado-manager-agenda-draft-v1";
+let draftStorageKey = anonymousDraftStorageKey;
 let activeAgendaStep = 0;
 let draftStorageAvailable = true;
+let currentUser = null;
+let savedAgendaRecords = [];
+let currentAgendaId = null;
+let currentAgendaVersion = null;
+let currentWardId = null;
+let currentWardName = "";
+let wardRecords = [];
+let switchingAccount = false;
 
 const supabaseUrl = typeof config.url === "string" ? config.url.trim() : "";
 const supabaseAnonKey = typeof config.anonKey === "string" ? config.anonKey.trim() : "";
@@ -53,6 +87,37 @@ if (!supabaseUrl) {
 
 function fieldValue(id) {
   return document.querySelector(`#${id}`).value.trim();
+}
+
+function getFormValues() {
+  return Object.fromEntries(
+    [...form.querySelectorAll("input[name], textarea[name], select[name]")]
+      .map((field) => [field.name, field.value])
+  );
+}
+
+function setFormValues(values) {
+  for (const [name, value] of Object.entries(values)) {
+    const field = form.elements.namedItem(name);
+    if (
+      (field instanceof HTMLInputElement
+        || field instanceof HTMLTextAreaElement
+        || field instanceof HTMLSelectElement)
+      && typeof value === "string"
+    ) {
+      if (
+        field instanceof HTMLSelectElement
+        && value
+        && ![...field.options].some((option) => option.value === value)
+      ) {
+        const draftOption = document.createElement("option");
+        draftOption.value = value;
+        draftOption.textContent = value;
+        field.append(draftOption);
+      }
+      field.value = value;
+    }
+  }
 }
 
 function normalizeHymnTitle(value) {
@@ -655,10 +720,7 @@ function saveDraft() {
     return;
   }
 
-  const values = {};
-  for (const field of form.querySelectorAll("input[name], textarea[name], select[name]")) {
-    values[field.name] = field.value;
-  }
+  const values = getFormValues();
 
   try {
     window.localStorage.setItem(draftStorageKey, JSON.stringify(values));
@@ -674,7 +736,7 @@ function restoreDraft() {
   try {
     const serializedDraft = window.localStorage.getItem(draftStorageKey);
     if (!serializedDraft) {
-      return;
+      return false;
     }
 
     const values = JSON.parse(serializedDraft);
@@ -682,35 +744,434 @@ function restoreDraft() {
       throw new TypeError("O rascunho salvo não contém um objeto de campos válido.");
     }
 
-    for (const [name, value] of Object.entries(values)) {
-      const field = form.elements.namedItem(name);
-      if (
-        (field instanceof HTMLInputElement
-          || field instanceof HTMLTextAreaElement
-          || field instanceof HTMLSelectElement)
-        && typeof value === "string"
-      ) {
-        if (
-          field instanceof HTMLSelectElement
-          && value
-          && ![...field.options].some((option) => option.value === value)
-        ) {
-          const draftOption = document.createElement("option");
-          draftOption.value = value;
-          draftOption.textContent = value;
-          field.append(draftOption);
-        }
-        field.value = value;
-      }
-    }
+    setFormValues(values);
 
     demoNotice.textContent = "Rascunho anterior recuperado deste navegador. Confira os dados antes de salvar.";
     draftStatus.textContent = "Rascunho recuperado deste navegador";
+    return true;
   } catch (error) {
     draftStorageAvailable = false;
     draftStatus.textContent = "Não foi possível recuperar o rascunho salvo.";
     console.error("Falha ao recuperar o rascunho da agenda.", error);
+    return false;
   }
+}
+
+function normalizePersonName(value) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function updateFrequentNameSuggestions() {
+  for (const { field, list } of nameSuggestionFields) {
+    const counts = new Map();
+    if (currentUser && currentWardName) {
+      for (const agenda of savedAgendaRecords) {
+        if (normalizeWardName(agenda.ward) !== normalizeWardName(currentWardName)) {
+          continue;
+        }
+        const name = agenda.form_data?.[field]?.trim();
+        if (!name) {
+          continue;
+        }
+        const key = normalizePersonName(name);
+        const existing = counts.get(key);
+        counts.set(key, { name: existing?.name || name, count: (existing?.count || 0) + 1 });
+      }
+    }
+
+    const options = [...counts.values()]
+      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "pt-BR"))
+      .map(({ name }) => {
+        const option = document.createElement("option");
+        option.value = name;
+        return option;
+      });
+    document.querySelector(`#${list}`).replaceChildren(...options);
+  }
+}
+
+function updateAccountUI() {
+  const isSignedIn = Boolean(currentUser);
+  authForm.hidden = isSignedIn;
+  signedInControls.hidden = !isSignedIn;
+  const displayName = currentUser?.user_metadata?.display_name || currentUser?.email || "";
+  signedInName.textContent = displayName ? `Olá, ${displayName}.` : "";
+  wardSelect.disabled = Boolean(currentUser && currentWardId);
+  if (isSignedIn) {
+    accountStatus.textContent = currentWardName
+      ? `A sessão está usando a ala ${currentWardName}.`
+      : "Selecione e salve sua ala para consultar as agendas.";
+  } else if (window.bispadoSupabase) {
+    accountStatus.textContent = "Informe seu nome e ala para acessar as agendas compartilhadas.";
+  } else {
+    accountStatus.textContent = "Supabase indisponível: as agendas salvas na nuvem não podem ser acessadas.";
+  }
+}
+
+function renderAccountWardOptions() {
+  for (const select of [onboardingWardSelect, accountWardSelect]) {
+    const prompt = document.createElement("option");
+    prompt.value = "";
+    prompt.textContent = "Selecione sua ala";
+    select.replaceChildren(prompt);
+    for (const ward of wardRecords) {
+      const option = document.createElement("option");
+      option.value = ward.id;
+      option.textContent = ward.name;
+      select.append(option);
+    }
+    select.value = currentWardId || "";
+  }
+}
+
+function changeDraftScope(nextDraftKey) {
+  if (draftStorageKey === nextDraftKey) {
+    return;
+  }
+  switchingAccount = true;
+  form.reset();
+  switchingAccount = false;
+  draftStorageKey = nextDraftKey;
+  currentAgendaId = null;
+  currentAgendaVersion = null;
+  saveAgendaButton.disabled = false;
+  saveAgendaButton.textContent = "Salvar agenda";
+  saveAgendaStatus.textContent = "";
+  const restoredDraft = restoreDraft();
+  if (restoredDraft) {
+    renderAgenda();
+  } else {
+    preview.hidden = true;
+    placeholder.hidden = false;
+    demoNotice.hidden = true;
+  }
+  updateAgendaStep(0);
+}
+
+async function loadCurrentUserWard() {
+  currentWardId = null;
+  currentWardName = "";
+  wardSelect.disabled = false;
+  renderAccountWardOptions();
+  updateAccountUI();
+  updateFrequentNameSuggestions();
+  if (!currentUser) {
+    return false;
+  }
+
+  const unassignedDraftKey = `${anonymousDraftStorageKey}-${currentUser.id}-unassigned`;
+  accountWardStatus.textContent = "Carregando sua ala...";
+  const { data, error } = await window.bispadoSupabase
+    .from("user_ward_settings")
+    .select("ward_id")
+    .eq("user_id", currentUser.id)
+    .maybeSingle();
+  if (error) {
+    changeDraftScope(unassignedDraftKey);
+    accountWardStatus.textContent = "Não foi possível carregar sua ala. Verifique a migração e sua conexão.";
+    console.error("Falha ao carregar a ala do perfil.", error);
+    return false;
+  }
+  if (!data) {
+    changeDraftScope(unassignedDraftKey);
+    accountWardStatus.textContent = "Escolha sua ala. Você poderá alterá-la depois.";
+    return false;
+  }
+
+  let ward = wardRecords.find((entry) => entry.id === data.ward_id);
+  if (!ward) {
+    const result = await window.bispadoSupabase
+      .from("wards")
+      .select("id, name")
+      .eq("id", data.ward_id)
+      .single();
+    if (result.error) {
+      changeDraftScope(unassignedDraftKey);
+      accountWardStatus.textContent = "Não foi possível localizar a ala desta conta.";
+      console.error("Falha ao localizar a ala da conta.", result.error);
+      return false;
+    }
+    ward = result.data;
+  }
+
+  currentWardId = ward.id;
+  currentWardName = ward.name;
+  changeDraftScope(`${anonymousDraftStorageKey}-${currentUser.id}-${ward.id}`);
+  accountWardSelect.value = currentWardId;
+  onboardingWardSelect.value = currentWardId;
+  wardSelect.value = currentWardName;
+  wardSelect.disabled = true;
+  accountWardStatus.textContent = "Nome e ala podem ser alterados neste painel.";
+  updateAccountUI();
+  updateFrequentNameSuggestions();
+  return true;
+}
+
+async function saveCurrentUserProfile() {
+  if (!currentUser) {
+    accountWardStatus.textContent = "Informe seu nome e ala para continuar.";
+    return;
+  }
+  const name = accountNameInput.value.trim();
+  const ward = wardRecords.find((entry) => entry.id === accountWardSelect.value);
+  if (!name) {
+    accountWardStatus.textContent = "Informe seu nome.";
+    accountNameInput.focus();
+    return;
+  }
+  if (!ward) {
+    accountWardStatus.textContent = "Selecione uma ala da lista.";
+    return;
+  }
+
+  saveAccountWardButton.disabled = true;
+  accountWardStatus.textContent = "Salvando seu nome e ala...";
+  if (currentUser.user_metadata?.display_name !== name) {
+    const { data: profileData, error: profileError } = await window.bispadoSupabase.auth.updateUser({
+      data: { display_name: name }
+    });
+    if (profileError) {
+      accountWardStatus.textContent = `Não foi possível salvar seu nome: ${profileError.message}`;
+      console.error("Falha ao salvar o nome do perfil.", profileError);
+      saveAccountWardButton.disabled = false;
+      return;
+    }
+    currentUser = profileData.user;
+  }
+
+  const { error } = await window.bispadoSupabase
+    .from("user_ward_settings")
+    .upsert({ user_id: currentUser.id, ward_id: ward.id }, { onConflict: "user_id" });
+  if (error) {
+    accountWardStatus.textContent = `Nome salvo, mas não foi possível salvar a ala: ${error.message}`;
+    console.error("Falha ao salvar a ala do perfil.", error);
+    saveAccountWardButton.disabled = false;
+    return;
+  }
+
+  currentWardId = ward.id;
+  currentWardName = ward.name;
+  changeDraftScope(`${anonymousDraftStorageKey}-${currentUser.id}-${ward.id}`);
+  wardSelect.value = ward.name;
+  wardSelect.disabled = true;
+  savedAgendaRecords = [];
+  savedAgendasList.replaceChildren();
+  savedAgendasStatus.textContent = "Carregando agendas da ala selecionada...";
+  accountStatus.textContent = `Nome e ala salvos. Agendas compartilhadas da ala ${ward.name}.`;
+  accountWardStatus.textContent = `Nome salvo. Agendas e sugestões agora são da ala ${ward.name}.`;
+  updateAccountUI();
+  updateFrequentNameSuggestions();
+  await refreshSavedAgendas();
+  saveAccountWardButton.disabled = false;
+}
+
+async function startSession(event) {
+  event.preventDefault();
+  if (!window.bispadoSupabase) {
+    accountStatus.textContent = "Não foi possível continuar: o Supabase não está configurado.";
+    return;
+  }
+
+  const name = onboardingName.value.trim();
+  const ward = wardRecords.find((entry) => entry.id === onboardingWardSelect.value);
+  if (!name) {
+    accountStatus.textContent = "Informe seu nome.";
+    onboardingName.focus();
+    return;
+  }
+  if (!ward) {
+    accountStatus.textContent = "Selecione uma ala cadastrada.";
+    onboardingWardSelect.focus();
+    return;
+  }
+
+  startSessionButton.disabled = true;
+  accountStatus.textContent = "Preparando suas agendas...";
+  const { data, error } = await window.bispadoSupabase.auth.signInAnonymously({
+    options: { data: { display_name: name } }
+  });
+  if (error) {
+    accountStatus.textContent = `Não foi possível iniciar: ${error.message}. Confira se o provedor Anonymous está habilitado nas configurações de autenticação do Supabase.`;
+    console.error("Falha ao iniciar uma sessão anônima.", error);
+    startSessionButton.disabled = false;
+    return;
+  }
+  currentUser = data.user;
+  accountNameInput.value = name;
+  accountWardSelect.value = ward.id;
+  updateAccountUI();
+  await saveCurrentUserProfile();
+  startSessionButton.disabled = false;
+}
+
+async function signOut() {
+  const { error } = await window.bispadoSupabase.auth.signOut();
+  if (error) {
+    accountStatus.textContent = `Não foi possível trocar a pessoa neste dispositivo: ${error.message}`;
+    console.error("Falha ao encerrar a sessão.", error);
+  }
+}
+
+function formatMeetingDate(date) {
+  if (!date) {
+    return "Data não informada";
+  }
+  return new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+}
+
+function openSavedAgenda(agenda) {
+  setFormValues(agenda.form_data);
+  currentAgendaId = agenda.id;
+  currentAgendaVersion = agenda.version;
+  saveAgendaButton.disabled = false;
+  saveAgendaButton.textContent = "Salvar alterações";
+  demoNotice.hidden = true;
+  updateAgendaStep(0);
+  renderAgenda();
+  document.querySelector("#create-agenda-button").textContent = "Editar agenda";
+  showScreen("agenda");
+  saveAgendaStatus.textContent = `Agenda de ${formatMeetingDate(agenda.meeting_date)} carregada. Pessoas da mesma ala podem colaborar no preenchimento.`;
+  updateFrequentNameSuggestions();
+}
+
+function renderSavedAgendas() {
+  savedAgendasList.replaceChildren();
+  if (!currentUser) {
+    savedAgendasStatus.textContent = "Informe seu nome e ala para consultar as agendas.";
+    return;
+  }
+  if (!savedAgendaRecords.length) {
+    savedAgendasStatus.textContent = currentWardName
+      ? `Ainda não há agendas salvas na ala ${currentWardName}.`
+      : "Escolha e salve sua ala para consultar agendas.";
+    return;
+  }
+
+  const selectedDate = savedAgendaDateFilter.value;
+  const filteredAgendas = selectedDate
+    ? savedAgendaRecords.filter((agenda) => agenda.meeting_date === selectedDate)
+    : savedAgendaRecords;
+  if (!filteredAgendas.length) {
+    savedAgendasStatus.textContent = `Nenhuma agenda encontrada para ${formatMeetingDate(selectedDate)} na ala ${currentWardName}.`;
+    return;
+  }
+
+  savedAgendasStatus.textContent = `${filteredAgendas.length} agenda(s) disponível(is) na ala ${currentWardName}${selectedDate ? ` para ${formatMeetingDate(selectedDate)}` : ""}.`;
+  for (const agenda of filteredAgendas) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.className = "saved-agenda-item";
+    button.type = "button";
+    button.textContent = `${formatMeetingDate(agenda.meeting_date)} · ${agenda.ward}${agenda.user_id === currentUser.id ? " · iniciada por você" : ""}`;
+    button.addEventListener("click", () => openSavedAgenda(agenda));
+    item.append(button);
+    savedAgendasList.append(item);
+  }
+}
+
+async function refreshSavedAgendas() {
+  if (!currentUser) {
+    savedAgendaRecords = [];
+    renderSavedAgendas();
+    updateFrequentNameSuggestions();
+    return;
+  }
+  if (!currentWardId || !currentWardName) {
+    savedAgendaRecords = [];
+    savedAgendasList.replaceChildren();
+    savedAgendasStatus.textContent = "Escolha e salve sua ala no painel da conta para ver as agendas.";
+    updateFrequentNameSuggestions();
+    return;
+  }
+
+  savedAgendasStatus.textContent = "Carregando agendas salvas...";
+  const pageSize = 500;
+  const agendas = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await window.bispadoSupabase
+      .from("sacramental_agendas")
+      .select("id, user_id, ward, meeting_date, form_data, updated_at, version")
+      .eq("ward", currentWardName)
+      .order("meeting_date", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      savedAgendasStatus.textContent = "Não foi possível carregar as agendas. Verifique a migração e sua conexão.";
+      console.error("Falha ao carregar as agendas salvas.", error);
+      return;
+    }
+    agendas.push(...data);
+    if (data.length < pageSize) {
+      break;
+    }
+  }
+
+  savedAgendaRecords = agendas;
+  renderSavedAgendas();
+  updateFrequentNameSuggestions();
+}
+
+async function saveAgenda() {
+  if (!currentUser) {
+    saveAgendaStatus.textContent = "Informe seu nome e ala para salvar a agenda.";
+    return;
+  }
+  if (!currentWardId || !currentWardName) {
+    saveAgendaStatus.textContent = "Escolha e salve sua ala no painel da conta antes de salvar agendas.";
+    return;
+  }
+  const ward = currentWardName;
+  const meetingDate = fieldValue("meeting-date");
+  if (!meetingDate) {
+    saveAgendaStatus.textContent = "Informe a data antes de salvar.";
+    updateAgendaStep(0, true);
+    return;
+  }
+
+  saveAgendaButton.disabled = true;
+  saveAgendaStatus.textContent = "Salvando agenda compartilhada da ala...";
+  const agendaValues = getFormValues();
+  const agendaData = currentAgendaId
+    ? { meeting_date: meetingDate, form_data: agendaValues }
+    : { user_id: currentUser.id, ward, meeting_date: meetingDate, form_data: agendaValues };
+  const result = currentAgendaId
+    ? await window.bispadoSupabase
+      .from("sacramental_agendas")
+      .update(agendaData)
+      .eq("id", currentAgendaId)
+      .eq("version", currentAgendaVersion)
+      .select("id, updated_at, version")
+      .single()
+    : await window.bispadoSupabase
+      .from("sacramental_agendas")
+      .insert(agendaData)
+      .select("id, updated_at, version")
+      .single();
+
+  if (result.error) {
+    saveAgendaStatus.textContent = result.error.code === "23505"
+      ? "Já existe uma agenda para esta ala e data. Atualize a lista e abra a agenda existente para colaborar."
+      : result.error.code === "PGRST116"
+        ? "Outra pessoa salvou enquanto você preenchia; suas alterações não foram enviadas. Copie o que digitou, atualize a lista, abra a versão mais recente e reaplique suas mudanças."
+        : `Não foi possível salvar: ${result.error.message}`;
+    console.error("Falha ao salvar uma agenda.", result.error);
+  } else {
+    currentAgendaId = result.data.id;
+    currentAgendaVersion = result.data.version;
+    saveAgendaButton.textContent = "Salvar alterações";
+    saveAgendaStatus.textContent = `Alterações salvas na agenda da ala ${ward}.`;
+    await refreshSavedAgendas();
+  }
+  saveAgendaButton.disabled = false;
 }
 
 function normalizeWardName(value) {
@@ -748,27 +1209,30 @@ function renderWardOptions(wards, selectedName = wardSelect.value) {
   wardSelect.value = existingOption?.value || selectedName || "";
 }
 
-async function loadWardCatalog(selectedName = wardSelect.value) {
+async function loadWardCatalog(selectedName) {
+  const preferredName = selectedName ?? wardSelect.value;
   if (!window.bispadoSupabase) {
     wardCatalogStatus.textContent = "Configure a URL e a chave pública do Supabase para carregar e cadastrar alas.";
-    renderWardOptions([], selectedName);
+    renderWardOptions([], preferredName);
     return false;
   }
 
   wardCatalogStatus.textContent = "Carregando alas cadastradas...";
   const { data, error } = await window.bispadoSupabase
     .from("wards")
-    .select("name")
+    .select("id, name")
     .order("name", { ascending: true });
 
   if (error) {
     wardCatalogStatus.textContent = "Não foi possível carregar as alas. Verifique a migração do banco e a conexão.";
     console.error("Falha ao carregar o catálogo de alas do Supabase.", error);
-    renderWardOptions([], selectedName);
+    renderWardOptions([], preferredName);
     return false;
   }
 
-  renderWardOptions(data, selectedName);
+  wardRecords = data;
+  renderWardOptions(data, currentWardName || preferredName);
+  renderAccountWardOptions();
   wardCatalogStatus.textContent = `${data.length} ${data.length === 1 ? "ala cadastrada" : "alas cadastradas"}.`;
   return true;
 }
@@ -835,7 +1299,104 @@ for (const [nameId, numberId] of hymnFieldPairs) {
     syncHymnFields(nameField, numberField, "number");
   }
 }
-void loadWardCatalog(wardSelect.value);
+void loadWardCatalog();
+updateAccountUI();
+updateFrequentNameSuggestions();
+
+authForm.addEventListener("submit", (event) => {
+  if (authForm.reportValidity()) {
+    void startSession(event);
+  } else {
+    event.preventDefault();
+  }
+});
+signOutButton.addEventListener("click", () => {
+  void signOut();
+});
+saveAgendaButton.addEventListener("click", () => {
+  void saveAgenda();
+});
+saveAccountWardButton.addEventListener("click", () => {
+  void saveCurrentUserProfile();
+});
+savedAgendaDateFilter.addEventListener("input", renderSavedAgendas);
+document.querySelector("#clear-saved-agenda-date-filter").addEventListener("click", () => {
+  savedAgendaDateFilter.value = "";
+  renderSavedAgendas();
+});
+refreshAgendasButton.addEventListener("click", () => {
+  void refreshSavedAgendas();
+});
+document.querySelector("#new-agenda-button").addEventListener("click", () => {
+  currentAgendaId = null;
+  currentAgendaVersion = null;
+  saveAgendaButton.disabled = false;
+  saveAgendaButton.textContent = "Salvar agenda";
+  form.reset();
+  wardSelect.value = currentWardName;
+  demoNotice.hidden = true;
+  saveAgendaStatus.textContent = "";
+  renderAgenda();
+  document.querySelector("#create-agenda-button").textContent = "Criar agenda";
+  updateAgendaStep(0);
+  updateFrequentNameSuggestions();
+  showScreen("create");
+});
+wardSelect.addEventListener("change", updateFrequentNameSuggestions);
+wardSelect.addEventListener("input", updateFrequentNameSuggestions);
+
+if (window.bispadoSupabase) {
+  window.bispadoSupabase.auth.onAuthStateChange((_event, session) => {
+    const nextUser = session?.user || null;
+    if (currentUser?.id !== nextUser?.id) {
+      currentUser = nextUser;
+      accountNameInput.value = nextUser?.user_metadata?.display_name || "";
+      onboardingName.value = nextUser?.user_metadata?.display_name || "";
+      currentAgendaId = null;
+      currentAgendaVersion = null;
+      currentWardId = null;
+      currentWardName = "";
+      savedAgendaRecords = [];
+      draftStorageKey = currentUser
+        ? `${anonymousDraftStorageKey}-${currentUser.id}-unassigned`
+        : anonymousDraftStorageKey;
+      switchingAccount = true;
+      form.reset();
+      switchingAccount = false;
+      const restoredDraft = restoreDraft();
+      if (restoredDraft) {
+        renderAgenda();
+      } else {
+        preview.hidden = true;
+        placeholder.hidden = false;
+        demoNotice.hidden = true;
+      }
+      saveAgendaStatus.textContent = "";
+      updateAgendaStep(0);
+      renderSavedAgendas();
+      renderAccountWardOptions();
+    } else {
+      currentUser = nextUser;
+    }
+    updateAccountUI();
+    if (currentUser) {
+      window.setTimeout(async () => {
+        await loadCurrentUserWard();
+        await refreshSavedAgendas();
+      }, 0);
+    } else {
+      savedAgendaRecords = [];
+      currentAgendaId = null;
+      currentAgendaVersion = null;
+      currentWardId = null;
+      currentWardName = "";
+      savedAgendaDateFilter.value = "";
+      renderAccountWardOptions();
+      renderSavedAgendas();
+      updateFrequentNameSuggestions();
+    }
+  });
+}
 
 addWardToggle.addEventListener("click", () => {
   wardAddControls.hidden = !wardAddControls.hidden;
@@ -878,16 +1439,27 @@ form.addEventListener("input", () => {
 });
 
 form.addEventListener("reset", () => {
+  currentAgendaId = null;
+  currentAgendaVersion = null;
+  saveAgendaButton.disabled = false;
+  saveAgendaButton.textContent = "Salvar agenda";
   demoNotice.hidden = true;
-  try {
-    window.localStorage.removeItem(draftStorageKey);
-    draftStatus.textContent = "Rascunho removido deste navegador";
-  } catch (error) {
-    draftStorageAvailable = false;
-    draftStatus.textContent = "Não foi possível remover o rascunho salvo.";
-    console.error("Falha ao remover o rascunho da agenda.", error);
+  saveAgendaStatus.textContent = "";
+  if (!switchingAccount) {
+    try {
+      window.localStorage.removeItem(draftStorageKey);
+      draftStatus.textContent = "Rascunho removido deste navegador";
+    } catch (error) {
+      draftStorageAvailable = false;
+      draftStatus.textContent = "Não foi possível remover o rascunho salvo.";
+      console.error("Falha ao remover o rascunho da agenda.", error);
+    }
+    if (currentWardName) {
+      wardSelect.value = currentWardName;
+    }
   }
   updateAgendaStep(0);
+  window.setTimeout(updateFrequentNameSuggestions, 0);
 });
 
 previousStepButton.addEventListener("click", () => {

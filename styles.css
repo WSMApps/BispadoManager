@@ -212,6 +212,162 @@ p {
   font-size: 0.76rem;
 }
 
+.account-panel {
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--white);
+}
+
+.account-heading,
+.saved-agendas-heading,
+.signed-in-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.account-heading .eyebrow {
+  margin-bottom: 0.25rem;
+}
+
+.account-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.account-status {
+  margin: 0.5rem 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.account-heading .account-status {
+  text-align: right;
+}
+
+.auth-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.auth-form .field {
+  margin: 0;
+}
+
+.auth-form label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.auth-form input,
+.auth-form select,
+.account-ward-controls input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.auth-actions,
+.saved-agenda-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.signed-in-controls {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin-top: 0.65rem;
+}
+
+.signed-in-controls p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.account-ward-controls {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.account-ward-controls input {
+  flex: 1 1 12rem;
+  min-width: min(100%, 12rem);
+}
+
+.account-ward-controls label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.account-ward-controls select {
+  flex: 1 1 16rem;
+  min-width: min(100%, 16rem);
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.saved-agenda-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.75rem;
+}
+
+.saved-agenda-filter label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.saved-agenda-filter input {
+  min-height: 2.5rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.account-ward-warning {
+  flex-basis: 100%;
+  margin: 0;
+  color: #806334;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
 .agenda-form,
 .preview-panel {
   border: 1px solid var(--line);
@@ -581,6 +737,47 @@ p {
 .preview-panel {
   position: static;
   padding: 1.35rem;
+}
+
+.saved-agendas {
+  margin-top: 1.5rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--line);
+}
+
+.saved-agendas-heading {
+  align-items: flex-start;
+}
+
+.saved-agendas-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.saved-agendas-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-agenda-item {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fdfdfc;
+  color: var(--green-dark);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+}
+
+.saved-agenda-item:hover {
+  border-color: #cbd4cc;
+  background: var(--green-soft);
 }
 
 .preview-heading {
@@ -1314,6 +1511,31 @@ p {
     align-items: flex-start;
     flex-direction: column;
   }
+
+  .account-heading,
+  .saved-agendas-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .account-heading .account-status {
+    text-align: left;
+  }
+
+  .auth-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auth-actions,
+  .saved-agenda-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .auth-actions .button,
+  .saved-agenda-actions .button {
+    width: 100%;
+  }
 }
 
 @media (max-width: 360px) {
@@ -1394,11 +1616,14 @@ p {
 
   .site-header,
   .screen-header,
+  .account-panel,
   .app-status,
   .agenda-form,
+  .saved-agendas,
   .preview-heading,
   .privacy-note,
   .button-print,
+  #save-agenda-button,
   .site-footer {
     display: none !important;
   }

@@ -31,6 +31,46 @@
   <main>
     <p id="app-status" class="app-status" role="status" aria-live="polite">Inicializando aplicação...</p>
 
+    <section id="account-panel" class="account-panel" aria-labelledby="account-title">
+      <div class="account-heading">
+        <div>
+          <p class="eyebrow">CONTA</p>
+          <h2 id="account-title">Agendas salvas</h2>
+        </div>
+        <p id="account-status" class="account-status" role="status" aria-live="polite">Conectando ao Supabase...</p>
+      </div>
+      <form id="auth-form" class="auth-form">
+        <div class="field">
+          <label for="onboarding-name">Seu nome</label>
+          <input id="onboarding-name" type="text" autocomplete="name" maxlength="80" required>
+        </div>
+        <div class="field">
+          <label for="onboarding-ward-select">Sua ala</label>
+          <select id="onboarding-ward-select" required>
+            <option value="">Carregando alas...</option>
+          </select>
+        </div>
+        <div class="auth-actions">
+          <button id="start-session-button" class="button button-primary" type="submit">Continuar</button>
+        </div>
+      </form>
+      <div id="signed-in-controls" class="signed-in-controls" hidden>
+        <p id="signed-in-name"></p>
+        <div class="account-ward-controls">
+          <label for="account-name-input">Seu nome</label>
+          <input id="account-name-input" type="text" autocomplete="name" maxlength="80" required>
+          <label for="account-ward-select">Minha ala</label>
+          <select id="account-ward-select">
+            <option value="">Selecione sua ala</option>
+          </select>
+          <button id="save-account-ward-button" class="button button-secondary" type="button">Salvar nome e ala</button>
+          <button id="sign-out-button" class="button button-secondary" type="button">Trocar pessoa neste dispositivo</button>
+        </div>
+        <p id="account-ward-status" class="account-status" role="status" aria-live="polite"></p>
+        <p class="account-ward-warning">A ala não é verificada: qualquer pessoa pode escolher uma ala e consultar, criar ou editar as agendas dela. Não inclua informações sensíveis.</p>
+      </div>
+    </section>
+
     <section id="home-screen" class="app-screen" aria-labelledby="home-page-title">
       <header class="screen-header">
         <div class="page-intro">
@@ -96,7 +136,8 @@
             </div>
             <div class="field president-field">
               <label for="president">Presidente</label>
-              <input id="president" name="president" type="text" autocomplete="name" placeholder="Nome do presidente">
+              <input id="president" name="president" type="text" list="president-suggestions" autocomplete="name" placeholder="Nome do presidente">
+              <datalist id="president-suggestions"></datalist>
             </div>
             <div class="field date-field">
               <label for="meeting-date">Data</label>
@@ -104,21 +145,25 @@
             </div>
             <div class="field conducting-field">
               <label for="conducting">Dirigida por</label>
-              <input id="conducting" name="conducting" type="text" autocomplete="name" placeholder="Nome do irmão que dirige">
+              <input id="conducting" name="conducting" type="text" list="conducting-suggestions" autocomplete="name" placeholder="Nome do irmão que dirige">
+              <datalist id="conducting-suggestions"></datalist>
             </div>
           </div>
           <div class="field-grid assignment-fields">
             <div class="field">
               <label for="regent">Regente</label>
-              <input id="regent" name="regent" type="text" autocomplete="name" placeholder="Nome do regente">
+              <input id="regent" name="regent" type="text" list="regent-suggestions" autocomplete="name" placeholder="Nome do regente">
+              <datalist id="regent-suggestions"></datalist>
             </div>
             <div class="field">
               <label for="organist">Organista</label>
-              <input id="organist" name="organist" type="text" autocomplete="name" placeholder="Nome do organista">
+              <input id="organist" name="organist" type="text" list="organist-suggestions" autocomplete="name" placeholder="Nome do organista">
+              <datalist id="organist-suggestions"></datalist>
             </div>
             <div class="field">
               <label for="receptionist">Recepcionista</label>
-              <input id="receptionist" name="receptionist" type="text" autocomplete="name" placeholder="Nome do recepcionista">
+              <input id="receptionist" name="receptionist" type="text" list="receptionist-suggestions" autocomplete="name" placeholder="Nome do recepcionista">
+              <datalist id="receptionist-suggestions"></datalist>
             </div>
           </div>
         </section>
@@ -328,8 +373,26 @@
           </div>
           <div id="preview-continuation"></div>
           <button id="print-agenda" class="button button-print" type="button">Imprimir agenda</button>
+          <button id="save-agenda-button" class="button button-primary" type="button">Salvar agenda</button>
         </article>
-        <p class="privacy-note"><span aria-hidden="true">◇</span> O rascunho fica salvo apenas neste navegador. Não é enviado a um servidor.</p>
+        <p id="save-agenda-status" class="account-status" role="status" aria-live="polite"></p>
+        <section class="saved-agendas" aria-labelledby="saved-agendas-title">
+          <div class="saved-agendas-heading">
+            <h3 id="saved-agendas-title">Agendas salvas</h3>
+            <div class="saved-agenda-actions">
+              <button id="new-agenda-button" class="button button-secondary" type="button">Nova agenda</button>
+              <button id="refresh-agendas-button" class="button button-secondary" type="button">Atualizar lista</button>
+            </div>
+          </div>
+          <div class="saved-agenda-filter">
+            <label for="saved-agenda-date-filter">Filtrar por data</label>
+            <input id="saved-agenda-date-filter" type="date">
+            <button id="clear-saved-agenda-date-filter" class="button button-secondary" type="button">Limpar data</button>
+          </div>
+          <p id="saved-agendas-status" class="account-status" role="status" aria-live="polite">Informe seu nome e ala para consultar as agendas.</p>
+          <ul id="saved-agendas-list" class="saved-agendas-list"></ul>
+        </section>
+        <p class="privacy-note"><span aria-hidden="true">◇</span> As agendas na nuvem são compartilhadas e podem ser preenchidas por usuários da mesma ala. O rascunho automático continua neste navegador.</p>
       </aside>
     </section>
   </main>

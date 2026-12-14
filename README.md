@@ -1,7 +1,8 @@
 # BispadoManager
 
 Aplicação estática para organizar a agenda da reunião sacramental, preparada
-para publicação no GitHub Pages e integração futura com Supabase.
+para publicação no GitHub Pages e integrada ao Supabase para catálogo de alas,
+sessões anônimas e armazenamento compartilhado das agendas por ala.
 
 ## Agenda sacramental
 
@@ -68,10 +69,14 @@ A prévia e as duas folhas impressas exibem uma fotografia discreta do Templo
 de Salt Lake como marca d'água. A foto é de Farragutful, publicada no Wikimedia
 Commons sob a licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-As alterações do formulário são salvas automaticamente como rascunho no
-armazenamento local deste navegador e são recuperadas ao reabrir a página.
-**Limpar campos** apaga o rascunho e deixa o formulário vazio. Os dados do
-rascunho não são enviados ao Supabase.
+As alterações do formulário são salvas automaticamente como rascunho neste
+navegador e são recuperadas ao reabrir a página; rascunhos locais também ficam
+separados por sessão quando há uma sessão anônima ativa.
+Depois de revisar, informe seu nome e ala para salvar a agenda no Supabase e
+recuperá-la pela lista de agendas salvas, filtrável por data. Os campos de
+presidente, dirigente, regente, organista e recepcionista sugerem nomes usados
+nas agendas da mesma ala que você salvou. **Limpar campos** apaga o rascunho
+local.
 
 ## Tecnologias
 
@@ -149,8 +154,29 @@ Crie um projeto Supabase e execute os arquivos SQL adicionados em
 informados. A política atual permite que visitantes anônimos leiam e cadastrem
 alas; não permite editar ou apagar registros. Como o cadastro é público, novas
 entradas ficam visíveis a todos e podem exigir moderação se houver abuso.
-Ative RLS em todas as tabelas acessíveis pelo navegador e conceda somente as
-permissões necessárias.
+A migração `002_sacramental_agendas.sql` cria a tabela de agendas com acesso
+inicial restrito a usuários autenticados.
+A migração `003_ward_scoped_agendas.sql` permite que sessões autenticadas,
+inclusive sessões anônimas, escolham a ala e consultem agendas dela. No painel
+Supabase, habilite **Authentication → Sign In / Providers → Anonymous Sign-Ins**.
+O aplicativo pede somente nome e ala; não exige e-mail nem senha. O nome fica
+no perfil da sessão anônima, mantida neste navegador. Se os dados do navegador
+forem apagados ou o acesso ocorrer em outro dispositivo, será necessário
+informar nome e ala novamente; as agendas salvas continuam compartilhadas.
+A migração
+`004_unique_ward_agenda_date.sql` garante uma única agenda por ala e data,
+mesmo em gravações simultâneas. A migração `005_collaborative_agenda_editing.sql`
+permite que usuários autenticados da ala
+preencham e atualizem em conjunto qualquer agenda dela; a autoria inicial é
+preservada. Alterações simultâneas são detectadas para evitar sobrescrever
+silenciosamente o trabalho de outra pessoa, usando uma versão incrementada no
+banco. As regras são aplicadas no PostgreSQL por RLS.
+A seleção de ala é livre e pode ser trocada pelo usuário, portanto não verifica
+vínculo oficial com a ala: qualquer pessoa pode escolher uma ala e consultar,
+criar ou editar agendas dela. Não use o sistema para informações sensíveis. Uma
+validação por liderança e o acesso da estaca poderão ser implementados depois.
+As sugestões de nomes vêm das agendas da ala selecionada e são separadas por
+função.
 
 ## Publicação no GitHub Pages
 
